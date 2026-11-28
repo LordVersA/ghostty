@@ -386,7 +386,10 @@ pub const RunIterator = struct {
             alloc,
             &scratch.layout,
             bidi_codepoints,
-            .{ .base_dir = .ltr },
+            // Take the line direction from its first strong letter (UAX #9
+            // P2), so a Farsi sentence keeps its trailing punctuation at
+            // its end; lines with no strong letter stay LTR.
+            .{ .base_dir = .auto_ltr },
         );
         self.visual_runs = layout.runs;
     }
