@@ -1,0 +1,65 @@
+# Fork-only: build the RTL branch as a macOS app on a GitHub-hosted runner
+# (upstream CI uses Namespace runners that forks can't use) and publish it
+# as the "rtl-latest" release.
+name: RTL macOS build
+
+on:
+  push:
+    branches: [rtl-support]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: rtl-macos
+  cancel-in-progress: true
+
+jobs:
+  build:
+    if: github.repository_owner != 'ghostty-org'
+    runs-on: macos-26
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: 0.17.1
+
+      - name: Xcode and Metal toolchain
+        run: |
+          sudo xcode-select -s "$(ls -d /Applications/Xcode*.app | sort -V | tail -1)"
+          xcodebuild -version
+          xcodebuild -downloadComponent MetalToolchain
+
+      - name: Build
+        run: zig build -Doptimize=ReleaseFast
+
+      - name: Package
+        run: |
+          app="Ghostty RTL.app"
+          ditto zig-out/Ghostty.app "$app"
+          plist="$app/Contents/Info.plist"
+          /usr/libexec/PlistBuddy -c 'Set :CFBundleIdentifier com.mitchellh.ghostty.rtl' "$plist"
+          /usr/libexec/PlistBuddy -c 'Set :CFBundleName Ghostty RTL' "$plist"
+          /usr/libexec/PlistBuddy -c 'Set :CFBundleDisplayName Ghostty RTL' "$plist" 2>/dev/null ||
+            /usr/libexec/PlistBuddy -c 'Add :CFBundleDisplayName string Ghostty RTL' "$plist"
+          codesign --force --deep -s - "$app"
+          ditto -c -k --keepParent "$app" Ghostty-RTL-macos.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Ghostty-RTL-macos
+          path: Ghostty-RTL-macos.zip
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          notes="Unsigned build of ${GITHUB_SHA::9} (rtl-support).
+          Install: unzip, move 'Ghostty RTL.app' to /Applications, then run
+          xattr -cr '/Applications/Ghostty RTL.app'"
+          gh release delete rtl-latest --cleanup-tag -y || true
+          gh release create rtl-latest Ghostty-RTL-macos.zip \
+            --title "Ghostty RTL (latest)" --notes "$notes" --prerelease --target "$GITHUB_SHA"
