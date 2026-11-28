@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: rtl-macos
@@ -23,7 +23,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: mlugg/setup-zig@v2
+      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
         with:
           version: 0.17.1
 
@@ -53,9 +53,20 @@ jobs:
           name: Ghostty-RTL-macos
           path: Ghostty-RTL-macos.zip
 
+  # Only this job can write, and it runs no third-party actions.
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Ghostty-RTL-macos
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
           notes="Unsigned build of ${GITHUB_SHA::9} (rtl-support).
           Install: unzip, move 'Ghostty RTL.app' to /Applications, then run
